@@ -1,0 +1,885 @@
+<project name="Shopee 01 - Get Orders API" mainModule="Main" version="2.0" logLevel="silent" threadSafe="true">
+	<variable name="var_ParamTimeStart" value="" description="Data inicial para coleta dos pedidos - Ex.: 2024-09-20" />
+	<variable name="var_ParamTimeEnd" value="" description="Data final para coleta dos pedidos - Ex.: 2024-09-20" />
+
+	<module name="Main" onError="call:Create_Incident">
+
+		<cloudConnector version="1.0" connector="399ae09f-1bbe-4b8f-9d90-815d7810f955" resourceId="GoAnywhere Customize Functions" action="print start project" connectorData="e30=" />
+
+
+		<setVariable label="Set var_AppId" name="var_AppId" value="999999999" version="2.0" />
+
+
+		<setVariable label="Set var_Secret" name="var_Secret" value="EWEREREFEREREFDXCXKKGIFGFGKF" version="2.0" />
+
+
+		<setVariable label="Set var_Limit" name="var_Limit" value="500" version="2.0" />
+
+
+		<setVariable label="Set var_DatabaseGNW" name="var_DatabaseGNW" value="true" version="2.0" />
+
+
+		<setVariable label="Set var_TotalPendingCPF" name="var_TotalPendingCPF" value="0" version="2.0" />
+
+
+		<setVariable label="Set var_TotalPendingAccrual" name="var_TotalPendingAccrual" value="0" version="2.0" />
+
+
+		<setVariable label="Set var_JobId" name="var_JobId" value="${system.emptyString}" version="2.0" />
+
+
+		<setVariable label="Set var_FlagInsert" name="var_FlagInsert" value="false" version="2.0" />
+
+
+		<setVariable label="Set var_FlagPending" name="var_FlagPending" value="false" version="2.0" />
+
+
+		<setVariable label="Set var_FileFilter" name="var_FileFilter" value="${system.emptyString}" version="2.0" />
+
+
+		<print version="1.0" disabled="false">
+			<![CDATA[Verifica se projeto pode ser executado]]>
+		</print>
+
+
+		<print version="1.0" disabled="false">
+			<![CDATA[Verifica se existem ordens pendentes de Acúmulo]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="SELECT  COUNT(1)  FROM    GNW_ACC_API_SHOPEE WHERE   credited=&apos;P&apos; AND     clm_transaction_id IS NULL" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+		<forEachLoop itemsVariable="${rs_ResultQuery}" currentItemVariable="var_Item">
+
+			<setVariable label="Set var_TotalPendingAccrual" name="var_TotalPendingAccrual" value="${var_Item[1]}" version="2.0" />
+
+		</forEachLoop>
+
+		<print version="1.0">
+			<![CDATA[Verifica se existe projeto em execução]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="SELECT MIN(job_id)   FROM GADATA.DPA_ACTIVE_JOB  WHERE PROJ_NAME = &apos;${system.project.name}&apos; AND job_id IS NOT NULL" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+		<forEachLoop itemsVariable="${rs_ResultQuery}" currentItemVariable="var_Item">
+
+			<setVariable label="Set var_JobId" name="var_JobId" value="${var_Item[1]}" version="2.0" />
+
+		</forEachLoop>
+		<if condition="${(var_NoDataFound == false &amp;&amp; var_JobId &lt;&gt; system.job.id) || var_TotalPendingAccrual &gt; 0}" disabled="false">
+
+			<setVariable label="Set var_Run" name="var_Run" value="1" version="2.0" />
+
+
+			<print version="1.0">
+				<![CDATA[${var_JobId} está em execução ou contém ordens pendentes de Acúmulo. Projeto será executado no próximo agendamento.]]>
+			</print>
+
+
+			<exitProject version="1.0" disabled="false" />
+
+		</if>
+
+		<print version="1.0">
+			<![CDATA[Verifica se processo está STOP]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="select STOP from gnw_param_accruals_partners where partner_code=&apos;${var_PartnerCode}&apos;" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+		<forEachLoop itemsVariable="${rs_ResultQuery}" currentItemVariable="var_Item">
+
+			<setVariable label="Set var_Stop" name="var_Stop" value="${var_Item[1]}" version="2.0" />
+
+		</forEachLoop>
+		<if condition="${var_Stop == &apos;Y&apos;}">
+
+			<setVariable label="Set var_Run" name="var_Run" value="0" version="2.0" />
+
+
+			<print version="1.0">
+				<![CDATA[Processo está em STOP]]>
+			</print>
+
+
+			<exitProject version="1.0" />
+
+		</if>
+
+		<setVariable label="Set var_Run" name="var_Run" value="1" version="2.0" />
+
+
+		<createWorkspace version="1.0" />
+
+
+		<setVariable label="Set var_DaysCredited" name="var_DaysCredited" value="15" version="2.0" />
+
+
+		<setVariable label="Set var_NextPage" name="var_NextPage" value="false" version="2.0" />
+
+
+		<setVariable label="Set var_ScrollId" name="var_ScrollId" value="${system.emptyString}" version="2.0" />
+
+		<if condition="${IsEmpty(var_ParamTimeStart) == true}">
+
+			<setVariable label="Set var_ParamTimeStart" name="var_ParamTimeStart" value="${AdjustDateTime(CurrentDate(),&apos;yyyy-MM-dd&apos;,&apos;days&apos;,-40)}" version="2.0" />
+
+
+			<setVariable label="Set var_ParamTimeEnd" name="var_ParamTimeEnd" value="${CurrentDate(&apos;yyyy-MM-dd&apos;)}" version="2.0" />
+
+
+			<setVariable label="Set var_PurchaseTimeStart" name="var_PurchaseTimeStart" value="${DateMillis(Concat(var_ParamTimeStart, &apos; 00:00:00&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000}" version="2.0" disabled="false" />
+
+
+			<setVariable label="Set var_PurchaseTimeEnd" name="var_PurchaseTimeEnd" value="${DateMillis(Concat(CurrentDate(), &apos; 23:59:59&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000}" version="2.0" />
+
+			<else>
+				<if condition="${IsEmpty(var_ParamTimeEnd) == true}">
+
+					<setVariable label="Set var_ParamTimeEnd" name="var_ParamTimeEnd" value="${CurrentDate(&apos;yyyy-MM-dd&apos;)}" version="2.0" />
+
+				</if>
+				<if condition="${var_ParamTimeEnd &gt;= var_ParamTimeStart}">
+
+					<setVariable label="Set var_FlagErrorDate" name="var_FlagErrorDate" value="false" version="2.0" />
+
+
+					<setVariable label="Set var_PurchaseTimeStart" name="var_PurchaseTimeStart" value="${DateMillis(Concat(var_ParamTimeStart, &apos; 00:00:00&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000}" version="2.0" onError="setVariable:var_FlagErrorDate=true" />
+
+
+					<setVariable label="Set var_PurchaseTimeEnd" name="var_PurchaseTimeEnd" value="${DateMillis(Concat(var_ParamTimeEnd, &apos; 23:59:59&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000}" version="2.0" onError="setVariable:var_FlagErrorDate=true" />
+
+
+					<print version="1.0">
+						<![CDATA[var_ParamTimeStart: ${var_ParamTimeStart}
+var_ParamTimeEnd: ${var_ParamTimeEnd}]]>
+					</print>
+
+					<if condition="${var_FlagErrorDate == true}">
+
+						<raiseError version="1.0">
+							<message>O valor da variável var_ParamTimeStart ou var_ParamTimeEnd não é uma data válida.</message>
+						</raiseError>
+
+					</if>
+					<else>
+
+						<raiseError version="1.0">
+							<message>Data Final é inferior a Data Inicial</message>
+						</raiseError>
+
+					</else>
+				</if>
+			</else>
+		</if>
+		<if condition="${Concat(var_ParamTimeStart,&apos; 00:00:00&apos;) &lt;&gt; FormatTimestamp(var_PurchaseTimeStart * 1000, &apos;yyyy-MM-dd&apos;)}">
+
+			<setVariable label="Set var_PurchaseTimeStart" name="var_PurchaseTimeStart" value="${var_PurchaseTimeStart + 3600}" version="2.0" />
+
+		</if>
+		<if condition="${Concat(var_ParamTimeEnd,&apos; 23:59:59&apos;) &lt;&gt; FormatTimestamp(var_PurchaseTimeEnd * 1000, &apos;yyyy-MM-dd&apos;)}">
+
+			<setVariable label="Set var_PurchaseTimeEnd" name="var_PurchaseTimeEnd" value="${var_PurchaseTimeEnd + 3600}" version="2.0" />
+
+		</if>
+
+		<setVariable label="Set var_DateInterval" name="var_DateInterval" value="${var_ParamTimeStart}" version="2.0" disabled="false" />
+
+
+		<print version="1.0">
+			<![CDATA[var_ParamTimeStart: ${var_ParamTimeStart}
+var_ParamTimeEnd: ${var_ParamTimeEnd}
+var_PurchaseTimeStart: ${var_PurchaseTimeStart}
+var_PurchaseTimeEnd: ${var_PurchaseTimeEnd}
+var_DateInterval: ${var_DateInterval}]]>
+		</print>
+
+
+		<print version="1.0">
+			<![CDATA[${PadCenter(" Realiza consulta das ordens na API Shopee ", 100, '#')}]]>
+		</print>
+
+		<doWhileLoop condition="${var_NextPage == true}" currentIterationVariable="var_Iteration">
+
+			<setVariable label="Set var_ResponseJson" name="var_ResponseJson" value="response_Shopee_${var_Iteration}.json" version="2.0" />
+
+
+			<print version="1.0" executeOnlyIf="${var_Iteration % 100 == 0 || var_Iteration == 1}">
+				<![CDATA[Qtde. de Responses: ${var_Iteration}]]>
+			</print>
+
+
+			<callModule label="Call Get Orders API" module="Get Orders API" version="1.0" disabled="false" />
+
+		</doWhileLoop>
+
+		<print version="1.0">
+			<![CDATA[Atualização tabela GNW_ACC_API_SHOPEE]]>
+		</print>
+
+
+		<setVariable label="Set var_FileFilter" name="var_FileFilter" value="response_Shopee_*.json" version="2.0" />
+
+
+		<callModule label="Call Update Table" module="Update Table" version="1.0" />
+
+
+		<print version="1.0">
+			<![CDATA[Consulta se existem CPFs NULL]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="SELECT COUNT(1)  FROM GNW_ACC_API_SHOPEE WHERE CPF IS NULL AND JOB_NUMBER=${system.job.id}" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+		<forEachLoop itemsVariable="${rs_ResultQuery}" currentItemVariable="var_Item">
+
+			<setVariable label="Set var_TotalPendingCPF" name="var_TotalPendingCPF" value="${var_Item[1]}" version="2.0" />
+
+		</forEachLoop>
+		<commentTask>
+			<comment>
+				<![CDATA[Envia e-mail se algum CPF não foi localizado]]>
+			</comment>
+		</commentTask>
+		<if condition="${var_TotalPendingCPF &gt; 0}" disabled="false">
+
+			<setVariable label="Set var_Query" name="var_Query" value="UPDATE gnw_acc_api_shopee SET CPF=&apos;00000000000&apos; WHERE CPF IS NULL" version="2.0" disabled="false" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+
+			<setVariable label="Set var_Content" name="var_Content" value="{  &quot;title&quot;: &quot;[GNW] ${system.environment} - Shopee - Atualização CPF&quot;,   &quot;message&quot;: &quot;Não foi possível realizar a atualização do CPF em ${Replace(FormatNumber(var_TotalPendingCPF,&apos;#,##0&apos;),&apos;,&apos;,&apos;.&apos;)} ordens.&quot; }" version="2.0" />
+
+
+			<exec label="Envia notificação Teams" executable="send_to_teams.sh" executableDir="${system.installDir}/shell_script" version="1.0" executeOnlyIf="${system.environment == &quot;PRD&quot;}" disabled="false" onError="continue">
+				<arg value="alert" />
+				<arg value="${var_Content}" />
+			</exec>
+
+		</if>
+
+		<print version="1.0">
+			<![CDATA[Gera Arquivo CLM]]>
+		</print>
+
+
+		<callProject label="Call Shopee 02 - Generate File" project="/ACS - Acumulo Provisionado/Shopee/Shopee 02 - Generate File" runInSameJob="false" mode="batch" version="1.0" />
+
+
+		<print version="1.0">
+			<![CDATA[${PadCenter(" Realiza consulta das ordens Pendentes na API Shopee ", 100, '#')}]]>
+		</print>
+
+
+		<print version="1.0">
+			<![CDATA[Consulta Ordens inferior a ${var_ParamTimeStart} e status diferente de "CANCELLED", "COMPLETED" e "COMPLETED-PARTIAL REFUNDED"]]>
+		</print>
+
+		<commentTask>
+			<comment>
+				<![CDATA[Pega as ordens pendentes por data]]>
+			</comment>
+		</commentTask>
+
+		<setVariable label="Set var_Query" name="var_Query" value="SELECT DISTINCT TO_CHAR(TRUNC(ORDER_DATE), &apos;YYYY-MM-DD&apos;) ORDER_DATE FROM GNW_ACC_API_SHOPEE WHERE STATUS NOT IN (   &apos;CANCELLED&apos;   ,&apos;COMPLETED-PARTIAL REFUNDED&apos;   ,&apos;COMPLETED&apos;   )  AND ORDER_VALUE &gt; 0  AND ORDER_DATE &lt; TO_DATE(&apos;${var_DateInterval}&apos;, &apos;YYYY-MM-DD&apos;)  AND ORDER_DATE &gt;= ADD_MONTHS(TO_DATE(&apos;${var_DateInterval}&apos;, &apos;YYYY-MM-DD&apos;), -3) ORDER BY 1" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+		<if condition="${var_NoDataFound == true}">
+
+			<print version="1.0">
+				<![CDATA[Não existem ordens com data inferior a ${var_DateInterval} para serem revisadas]]>
+			</print>
+
+
+			<exitProject version="1.0" />
+
+		</if>
+
+		<print version="1.0">
+			<![CDATA[Realiza consulta na API Shopee Pendentes]]>
+		</print>
+
+		<forEachLoop itemsVariable="${rs_ResultQuery}" currentItemVariable="var_Item" disabled="false">
+
+			<setVariable label="Set var_OrderDate" name="var_OrderDate" value="${var_Item[1]}" version="2.0" />
+
+
+			<setVariable label="Set var_TotalResponse" name="var_TotalResponse" value="0" version="2.0" />
+
+
+			<print version="1.0">
+				<![CDATA[${PadCenter("", 100, '#')}
+${PadCenter(Concat(" Executa consulta do dia: ", var_OrderDate, " "), 100, '#')}
+]]>
+			</print>
+
+
+			<setVariable label="Set var_PurchaseTimeStart" name="var_PurchaseTimeStart" value="${DateMillis(Concat(var_OrderDate, &apos; 00:00:00&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000} " version="2.0" />
+
+
+			<setVariable label="Set var_PurchaseTimeEnd" name="var_PurchaseTimeEnd" value="${DateMillis(Concat(var_OrderDate, &apos; 23:59:59&apos;), &apos;yyyy-MM-dd HH:mm:ss&apos;)/1000}" version="2.0" />
+
+			<doWhileLoop condition="${var_NextPage == true}" currentIterationVariable="var_Iteration">
+
+				<setVariable label="Set var_ResponseJson" name="var_ResponseJson" value="response_pending_Shopee_${ReformatDateTime(var_OrderDate, &apos;yyyy-MM-dd&apos;, &apos;yyyyMMdd&apos;)}_${var_Iteration}.json" version="2.0" />
+
+
+				<callModule label="Call Get Orders API" module="Get Orders API" version="1.0" />
+
+
+				<setVariable label="Set var_TotalResponse" name="var_TotalResponse" value="${var_TotalResponse + 1}" version="2.0" />
+
+			</doWhileLoop>
+
+			<print version="1.0">
+				<![CDATA[Qtde. de Responses: ${var_TotalResponse}]]>
+			</print>
+
+		</forEachLoop>
+
+		<print version="1.0">
+			<![CDATA[Atualização tabela GNW_ACC_API_SHOPEE ordens Pendentes]]>
+		</print>
+
+
+		<setVariable label="Set var_FileFilter" name="var_FileFilter" value="response_pending_Shopee_*.json" version="2.0" />
+
+
+		<setVariable label="Set var_FlagPending" name="var_FlagPending" value="true" version="2.0" />
+
+
+		<callModule label="Call Update Table" module="Update Table" version="1.0" />
+
+
+		<deleteWorkspace version="1.0" disabled="false" />
+
+
+		<cloudConnector version="1.0" connector="399ae09f-1bbe-4b8f-9d90-815d7810f955" resourceId="GoAnywhere Customize Functions" action="print end project" connectorData="e30=" />
+
+	</module>
+
+	<description>Projeto responsável pela chamada da API da Shopee e atualização da tabela GNW_ACC_API_SHOPEE</description>
+
+	<module name="Get Orders API">
+		<commentTask>
+			<comment>
+				<![CDATA[For Loop para executar retentativas na chamada da API da Shopee caso ela não retorne a variável scroolId]]>
+			</comment>
+		</commentTask>
+
+		<setVariable label="Set var_ScrollIdRetry" name="var_ScrollIdRetry" value="${system.emptyString}" version="2.0" />
+
+		<forLoop beginIndex="1" endIndex="5" currentIterationVariable="var_IterationNextPage">
+			<if condition="${var_IterationNextPage &gt; 1}">
+
+				<setVariable label="Set var_ScrollId" name="var_ScrollId" value="${var_ScrollIdRetry}" version="2.0" />
+
+			</if>
+			<if condition="${IsEmpty(var_ScrollId) == true}">
+
+				<setVariable label="Set var_Payload" name="var_Payload" value="{&quot;query&quot;: &quot;{conversionReport(purchaseTimeStart: ${var_PurchaseTimeStart},purchaseTimeEnd: ${var_PurchaseTimeEnd},limit: ${var_Limit}) {         nodes {             purchaseTime             clickTime             conversionId             shopeeCommissionCapped             sellerCommission             totalCommission             buyerType             utmContent             device             referrer             orders {                 orderId                 orderStatus                 shopType                 items {                     shopId                     shopName                     completeTime                     itemId                     itemName                     itemPrice                     displayItemStatus                     actualAmount                     qty                     imageUrl                     itemTotalCommission                     itemSellerCommission                     itemSellerCommissionRate                     itemShopeeCommissionCapped                     itemShopeeCommissionRate                     itemNotes                     channelType                     attributionType                     globalCategoryLv1Name                     globalCategoryLv2Name                     globalCategoryLv3Name                     fraudStatus                     modelId                     promotionId                 }             }         }         pageInfo {             limit             hasNextPage             scrollId }     } }&quot;}" version="2.0" />
+
+				<else>
+
+					<setVariable label="Set var_ScrollIdRetry" name="var_ScrollIdRetry" value="${var_ScrollId}" version="2.0" />
+
+
+					<setVariable label="Set var_Payload" name="var_Payload" value="{&quot;query&quot;: &quot;{conversionReport(purchaseTimeStart: ${var_PurchaseTimeStart},purchaseTimeEnd: ${var_PurchaseTimeEnd},limit: ${var_Limit},scrollId: \&quot;${var_ScrollId}\&quot;) {         nodes {             purchaseTime             clickTime             conversionId             shopeeCommissionCapped             sellerCommission             totalCommission             buyerType             utmContent             device             referrer             orders {                 orderId                 orderStatus                 shopType                 items {                     shopId                     shopName                     completeTime                     itemId                     itemName                     itemPrice                     displayItemStatus                     actualAmount                     qty                     imageUrl                     itemTotalCommission                     itemSellerCommission                     itemSellerCommissionRate                     itemShopeeCommissionCapped                     itemShopeeCommissionRate                     itemNotes                     channelType                     attributionType                     globalCategoryLv1Name                     globalCategoryLv2Name                     globalCategoryLv3Name                     fraudStatus                     modelId                     promotionId                 }             }         }         pageInfo {             limit             hasNextPage             scrollId }     } }&quot;}" version="2.0" />
+
+				</else>
+			</if>
+			<commentTask>
+				<comment>
+					<![CDATA[For Loop para executar retentativas na chamada da API da Shopee caso ela apresente erros.]]>
+				</comment>
+			</commentTask>
+
+			<callModule label="Call Get Authorization" module="Get Authorization" version="1.0" />
+
+			<forLoop beginIndex="1" endIndex="5" currentIterationVariable="var_IterationPOST">
+
+				<setVariable label="Set var_Retry" name="var_Retry" value="false" version="2.0" />
+
+
+				<restPost resourceId="Partners Shopee" uri="graphql" contentType="application/json" keyLocation="KeyVault" responseBodyDestination="file" responseBodyFile="${var_ResponseJson}" whenResponseBodyFileExists="overwrite" version="1.0" disabled="false" onError="setVariable:var_Retry=true">
+					<content>${var_Payload}</content>
+					<header name="Authorization" value="${var_AuthorizationHeader}" />
+				</restPost>
+
+				<if condition="${var_Retry == true &amp;&amp; var_IterationPOST == 5}">
+
+					<raiseError version="1.0">
+						<message>Falha ao chamar a API da Shopee.
+${system.job.error}</message>
+					</raiseError>
+
+				</if>
+				<exitLoop condition="${var_Retry == false}" />
+
+				<delay time="5" timeUnit="seconds" version="1.0" />
+
+			</forLoop>
+
+			<setVariable label="Set var_ScrollId" name="var_ScrollId" value="${system.emptyString}" version="2.0" />
+
+
+			<jsonRead inputFile="${var_ResponseJson}" parseType="order" version="1.0" disabled="false">
+				<rowset name="rs_FileJson">
+					<column index="1" value="/data/conversionReport/pageInfo/hasNextPage" name="hasNextPage" />
+					<column index="2" value="/data/conversionReport/pageInfo/scrollId" name="scrollId" />
+				</rowset>
+			</jsonRead>
+
+			<forEachLoop itemsVariable="${rs_FileJson}" currentItemVariable="var_Item" disabled="false">
+
+				<setVariable label="Set var_NextPage" name="var_NextPage" value="${var_Item[1]}" version="2.0" />
+
+
+				<setVariable label="Set var_ScrollId" name="var_ScrollId" value="${var_Item[2]}" version="2.0" disabled="false" />
+
+			</forEachLoop>
+			<if condition="${var_NextPage == &apos;null&apos; &amp;&amp; var_IterationNextPage == 5}">
+
+				<raiseError version="1.0" disabled="false">
+					<message>Não foi possível realizar leitura do arquivo ${var_ResponseJson}</message>
+				</raiseError>
+
+			</if>
+			<if condition="${var_NextPage &lt;&gt; &apos;null&apos;}">
+				<exitLoop />
+			</if>
+		</forLoop>
+	</module>
+
+
+	<module name="Update Table">
+
+		<setVariable label="Set var_FlgExists" name="var_FlgExists" value="false" version="2.0" />
+
+
+		<jsonRead parseType="order" version="1.0" disabled="false">
+			<rowset name="rs_ItemJson">
+				<column index="1" value="/data/conversionReport/nodes/utmContent" name="utmContent" />
+				<column index="2" value="/data/conversionReport/nodes/purchaseTime" name="purchaseTime" />
+				<column index="3" value="/data/conversionReport/nodes/buyerType" name="buyerType" />
+				<column index="4" value="/data/conversionReport/nodes/orders/orderId" name="orderId" />
+				<column index="5" value="/data/conversionReport/nodes/orders/items/completeTime" name="completeTime" />
+				<column index="6" value="/data/conversionReport/nodes/orders/items/itemId" name="itemId" />
+				<column index="7" value="/data/conversionReport/nodes/orders/items/itemName" name="itemName" />
+				<column index="8" value="/data/conversionReport/nodes/orders/items/modelId" name="modelId" />
+				<column index="9" value="/data/conversionReport/nodes/orders/items/actualAmount" name="actualAmount" />
+				<column index="10" value="/data/conversionReport/nodes/orders/items/displayItemStatus" name="displayItemStatus" />
+				<column index="11" value="/data/conversionReport/nodes/orders/items/globalCategoryLv1Name" name="globalCategoryLv1Name" />
+				<column index="12" value="/data/conversionReport/nodes/orders/items/globalCategoryLv2Name" name="globalCategoryLv2Name" />
+				<column index="13" value="/data/conversionReport/nodes/orders/items/globalCategoryLv3Name" name="globalCategoryLv3Name" />
+				<column index="14" value="/data/conversionReport/nodes/orders/items/promotionId" name="promotionId" />
+			</rowset>
+			<fileset dir="${system.job.workspace}" recursive="false" includeItems="files" sortedBy="last modified" sortOrder="ascending">
+				<wildcardFilter>
+					<include pattern="${var_FileFilter}" />
+				</wildcardFilter>
+			</fileset>
+		</jsonRead>
+
+
+		<print version="1.0">
+			<![CDATA[Executa Modify]]>
+		</print>
+
+		<if condition="${var_FlagPending == false}">
+
+			<modifyRowSet inputRowSetVariable="${rs_ItemJson}" outputRowSetVariable="rs_ItemJsonNew" existingColumns="false" excludeRow="${rs_ItemJson[1] == null}" version="1.0" disabled="false">
+				<newColumn index="1" name="SubId" value="${Substring(rs_ItemJson[1], 1, PositionOf(Concat(rs_ItemJson[1],&apos;-&apos;),&apos;-&apos;)-1)}" />
+				<newColumn index="2" name="PurchaseDate" value="${FormatTimestamp(rs_ItemJson[2] * 1000, &apos;yyyy-MM-dd HH:mm:ss&apos;)}" />
+				<newColumn index="3" name="buyerType" value="${rs_ItemJson[3]}" />
+				<newColumn index="4" name="OrderId" value="${rs_ItemJson[4]}" />
+				<newColumn index="5" name="completeDate" value="${If(rs_ItemJson[5] == 0,CurrentDate(&apos;yyyy-MM-dd HH:mm:ss&apos;),FormatTimestamp(rs_ItemJson[5] * 1000, &apos;yyyy-MM-dd HH:mm:ss&apos;))}" />
+				<newColumn index="6" name="ItemId" value="${rs_ItemJson[6]}" />
+				<newColumn index="7" name="itemName" value="${rs_ItemJson[7]}" />
+				<newColumn index="8" name="ModelId" value="${rs_ItemJson[8]}" />
+				<newColumn index="9" name="TransactionId" value="${rs_ItemJson[4]}-${rs_ItemJson[6]}-${rs_ItemJson[8]}${If(rs_ItemJson[14] &lt;&gt; &quot;&quot;, Concat(&quot;-&quot;,rs_ItemJson[14]), system.emptyString)}">
+					<comment>
+						<![CDATA[Transaction ID formado pela concatenação do campos:
+- orderId
+- itemId
+- modelId
+- promotionId]]>
+					</comment>
+				</newColumn>
+				<newColumn index="10" name="PurchaseAmount" value="${rs_ItemJson[9]}" />
+				<newColumn index="11" name="PurchaseStatus" value="${rs_ItemJson[10]}" />
+				<newColumn index="12" name="globalCategoryLv1Name" value="${rs_ItemJson[11]}" />
+				<newColumn index="13" name="globalCategoryLv2Name" value="${rs_ItemJson[12]}" />
+				<newColumn index="14" name="globalCategoryLv3Name" value="${rs_ItemJson[13]}" />
+				<newColumn index="15" name="promotionId" value="${rs_ItemJson[14]}" />
+			</modifyRowSet>
+
+			<else>
+
+				<modifyRowSet inputRowSetVariable="${rs_ItemJson}" outputRowSetVariable="rs_ItemJsonNew" existingColumns="false" excludeRow="${rs_ItemJson[1] == null}" version="1.0" disabled="false">
+					<newColumn index="1" name="TransactionId" value="${rs_ItemJson[4]}-${rs_ItemJson[6]}-${rs_ItemJson[8]}${If(rs_ItemJson[14] &lt;&gt; &quot;&quot;, Concat(&quot;-&quot;,rs_ItemJson[14]), system.emptyString)}">
+						<comment>
+							<![CDATA[Transaction ID formado pela concatenação do campos:
+- orderId
+- itemId
+- modelId
+- promotionId]]>
+						</comment>
+					</newColumn>
+					<newColumn index="2" name="PurchaseAmount" value="${rs_ItemJson[9]}" />
+					<newColumn index="3" name="PurchaseStatus" value="${rs_ItemJson[10]}" />
+					<newColumn index="4" name="completeDate" value="${If(rs_ItemJson[5] == 0,CurrentDate(&apos;yyyy-MM-dd HH:mm:ss&apos;),FormatTimestamp(rs_ItemJson[5] * 1000, &apos;yyyy-MM-dd HH:mm:ss&apos;))}" />
+				</modifyRowSet>
+
+			</else>
+		</if>
+		<forEachLoop itemsVariable="${rs_ItemJsonNew}" currentItemVariable="var_Item" currentIterationVariable="var_Iteration" disabled="false">
+			<if condition="${IsNotEmpty(var_Item[4])}">
+
+				<setVariable label="Set var_FlgExists" name="var_FlgExists" value="true" version="2.0" />
+
+				<else>
+
+					<setVariable label="Set var_FlgExists" name="var_FlgExists" value="false" version="2.0" />
+
+				</else>
+			</if>
+			<exitLoop />
+		</forEachLoop>
+		<if condition="${var_FlgExists == true &amp;&amp; var_FlagPending == false}" disabled="false">
+
+			<print version="1.0">
+				<![CDATA[${PadCenter(" Realiza Atualização das Ordens ", 100, '#')}]]>
+			</print>
+
+
+			<print version="1.0">
+				<![CDATA[Limpa tabela Stage]]>
+			</print>
+
+
+			<setVariable label="Set var_Query" name="var_Query" value="TRUNCATE TABLE GNW_STG_SHOPEE" version="2.0" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+
+			<print version="1.0">
+				<![CDATA[Insere registros na tabela Stage]]>
+			</print>
+
+			<commentTask>
+				<comment>
+					<![CDATA[Insere registros na tabela Stage]]>
+				</comment>
+			</commentTask>
+
+			<setVariable label="Set var_FlagInsert" name="var_FlagInsert" value="true" version="2.0" />
+
+
+			<setVariable label="Set var_Query" name="var_Query" value="INSERT INTO /*+ APPEND */ GNW_STG_SHOPEE VALUES ( ?, TO_DATE(?, &apos;YYYY-MM-DD HH24:MI:SS&apos;), ?, ?, TO_DATE(?, &apos;YYYY-MM-DD HH24:MI:SS&apos;), ?, ?, ?, ?, ?, ?, null, ${system.job.id}, ?, ?, ?, ?)" version="2.0" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+
+			<setVariable label="Set var_FlagInsert" name="var_FlagInsert" value="false" version="2.0" />
+
+
+			<print version="1.0">
+				<![CDATA[Merge para coletar os CPFs]]>
+			</print>
+
+			<commentTask>
+				<comment>
+					<![CDATA[Update para coletar os CPFs]]>
+				</comment>
+			</commentTask>
+
+			<print version="1.0">
+				<![CDATA[Busca CPFs na promotion_link]]>
+			</print>
+
+
+			<callModule label="Call Get Marktplace" module="Get Marktplace" version="1.0" />
+
+
+			<print version="1.0">
+				<![CDATA[Atualiza CPFs]]>
+			</print>
+
+
+			<setVariable label="Set var_Query" name="var_Query" value="MERGE INTO GNW_STG_SHOPEE t1 USING (  SELECT tracking_id   ,customer_id  FROM GNW_STG_PROMOTION_LINK  WHERE PARTNER_ID = &apos;PEE&apos;   AND DATE_ID &gt;= DATE &apos;${var_ParamTimeStart}&apos;  ) t2  ON (t1.sub_id = t2.tracking_id) WHEN MATCHED  THEN   UPDATE   SET t1.cpf = t2.customer_id   WHERE t1.cpf IS NULL    AND t1.job_number = ${system.job.id}" version="2.0" disabled="false" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+
+			<print version="1.0" disabled="false">
+				<![CDATA[CPFs atualizados: ${rs_ResultQuery}]]>
+			</print>
+
+			<commentTask>
+				<comment>
+					<![CDATA[Insere status na tabela Historico]]>
+				</comment>
+			</commentTask>
+
+			<print version="1.0">
+				<![CDATA[Insere Status na tabela GNW_LOG_SHOPEE_STATUS]]>
+			</print>
+
+
+			<setVariable label="Set var_Query" name="var_Query" value="INSERT INTO GNW_LOG_SHOPEE_STATUS (     TRANSACTION_ID,     DATE_STATUS,     STATUS ) SELECT     src.transaction_id,     src.STATUS_UPDATE_DATE,     src.STATUS FROM GNW_ACC_API_SHOPEE t JOIN GNW_STG_SHOPEE src   ON t.transaction_id = src.transaction_id WHERE t.STATUS &lt;&gt; src.STATUS" version="2.0" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+			<commentTask>
+				<comment>
+					<![CDATA[Merge na GNW_ACC_API_SHOPEE]]>
+				</comment>
+			</commentTask>
+
+			<print version="1.0">
+				<![CDATA[Atualiza registros na tabela GNW_ACC_API_SHOPEE]]>
+			</print>
+
+
+			<setVariable label="Set var_Query" name="var_Query" value="MERGE /*+ USE_NL(t) INDEX(t PK_GNW_ACC_API_SHOPEE) */ INTO GNW_ACC_API_SHOPEE t USING (  SELECT s.SUB_ID   ,s.ORDER_DATE   ,s.CUSTOMER_TYPE   ,s.ORDER_ID   ,s.ITEM_ID   ,s.MODEL_ID   ,s.TRANSACTION_ID   ,ROUND(s.ORDER_VALUE) AS ORDER_VALUE   ,ROUND(s.ORDER_VALUE, 2) AS ORDER_VALUE_ORIGINAL   ,s.STATUS   ,s.STATUS_UPDATE_DATE   ,s.CPF   ,CASE     WHEN s.CUSTOMER_TYPE = &apos;NEW&apos;     THEN &apos;PEE_NEW&apos;    ELSE &apos;PEE_EXS&apos;    END AS SITE_CODE   ,s.ITEM_DESCRIPTION   ,s.CATEGORY_NAME_LV1   ,s.CATEGORY_NAME_LV2   ,s.CATEGORY_NAME_LV3   ,s.PROMOTION_ID   ,s.JOB_NUMBER   ,c.CATEGORY_NAME_LIVELO AS PRODUCT_CODE   ,CASE     WHEN s.STATUS IN (      &apos;COMPLETED&apos;      ,&apos;COMPLETED-PARTIAL REFUNDED&apos;      )     AND s.ORDER_VALUE &gt; 0     AND s.CPF IS NOT NULL     THEN 1    ELSE 0    END AS FLG_CREDIT  FROM GNW_STG_SHOPEE s  LEFT JOIN GNW_PARAM_CATEGORY_SHOPEE c ON s.CATEGORY_NAME_LV1 = c.CATEGORY_NAME_SHOPEE  WHERE JOB_NUMBER = ${system.job.id}  ) src  ON (t.TRANSACTION_ID = src.TRANSACTION_ID  AND t.ORDER_DATE &gt;= DATE &apos;${var_DateInterval}&apos;) WHEN MATCHED  THEN   UPDATE   SET t.STATUS = src.STATUS    ,t.STATUS_UPDATE_DATE = src.STATUS_UPDATE_DATE    ,t.ORDER_VALUE = src.ORDER_VALUE    ,t.ORDER_VALUE_ORIGINAL = src.ORDER_VALUE_ORIGINAL    ,t.JOB_NUMBER = src.JOB_NUMBER    ,t.CREDITED_DATE = CASE      WHEN src.FLG_CREDIT = 1      THEN src.STATUS_UPDATE_DATE + ${var_DaysCredited}     END    ,t.MODIFY_DATE = SYSDATE    ,t.CATEGORY_NAME_LV1 = src.CATEGORY_NAME_LV1    ,t.CATEGORY_NAME_LV2 = src.CATEGORY_NAME_LV2    ,t.CATEGORY_NAME_LV3 = src.CATEGORY_NAME_LV3    ,t.PRODUCT_CODE = src.PRODUCT_CODE   WHERE t.CREDITED IN (     &apos;P&apos;     ,&apos;N&apos;     )    AND t.STATUS &lt;&gt; &apos;CANCELLED&apos;    AND NVL(t.STATUS, &apos;X&apos;) &lt;&gt; NVL(src.STATUS, &apos;X&apos;) WHEN NOT MATCHED  THEN   INSERT (    SUB_ID    ,ORDER_DATE    ,CUSTOMER_TYPE    ,ORDER_ID    ,ITEM_ID    ,MODEL_ID    ,TRANSACTION_ID    ,ORDER_VALUE    ,ORDER_VALUE_ORIGINAL    ,STATUS    ,STATUS_UPDATE_DATE    ,CPF    ,SITE_CODE    ,ITEM_DESCRIPTION    ,CREDITED_DATE    ,JOB_NUMBER    ,CATEGORY_NAME_LV1    ,CATEGORY_NAME_LV2    ,CATEGORY_NAME_LV3    ,PROMOTION_ID    ,PRODUCT_CODE    )   VALUES (    src.SUB_ID    ,src.ORDER_DATE    ,src.CUSTOMER_TYPE    ,src.ORDER_ID    ,src.ITEM_ID    ,src.MODEL_ID    ,src.TRANSACTION_ID    ,src.ORDER_VALUE    ,src.ORDER_VALUE_ORIGINAL    ,src.STATUS    ,src.STATUS_UPDATE_DATE    ,src.CPF    ,src.SITE_CODE    ,src.ITEM_DESCRIPTION    ,CASE      WHEN src.FLG_CREDIT = 1      THEN src.STATUS_UPDATE_DATE + ${var_DaysCredited}     END    ,src.JOB_NUMBER    ,src.CATEGORY_NAME_LV1    ,src.CATEGORY_NAME_LV2    ,src.CATEGORY_NAME_LV3    ,src.PROMOTION_ID    ,src.PRODUCT_CODE    )" version="2.0" disabled="false" />
+
+
+			<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+			<else>
+				<if condition="${var_FlgExists == true &amp;&amp; var_FlagPending == true}">
+					<else>
+
+						<print version="1.0">
+							<![CDATA[O arquivo não tem transações.]]>
+						</print>
+
+					</else>
+
+					<print version="1.0">
+						<![CDATA[${PadCenter(" Realiza Atualização das Ordens Pendentes ", 100, '#')}]]>
+					</print>
+
+					<commentTask>
+						<comment>
+							<![CDATA[Atualiza Ordens Pendentes]]>
+						</comment>
+					</commentTask>
+					<commentTask>
+						<comment>
+							<![CDATA[Novo: Utilizando Stage]]>
+						</comment>
+					</commentTask>
+
+					<print version="1.0">
+						<![CDATA[Limpa tabela Stage]]>
+					</print>
+
+
+					<setVariable label="Set var_Query" name="var_Query" value="TRUNCATE TABLE GNW_STG_SHOPEE_PENDING" version="2.0" disabled="false" />
+
+
+					<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+
+					<print version="1.0">
+						<![CDATA[Insere valores na tabela Stage]]>
+					</print>
+
+
+					<setVariable label="Set var_FlagInsert" name="var_FlagInsert" value="true" version="2.0" />
+
+
+					<setVariable label="Set var_Query" name="var_Query" value="INSERT INTO /*+ APPEND */ GNW_STG_SHOPEE_PENDING VALUES (?, ?, ?, TO_DATE(?, &apos;YYYY-MM-DD HH24:MI:SS&apos;))" version="2.0" disabled="false" />
+
+
+					<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+
+					<setVariable label="Set var_FlagInsert" name="var_FlagInsert" value="false" version="2.0" />
+
+
+					<print version="1.0">
+						<![CDATA[Merge das ordens Pendentes na GNW_ACC_API_SHOPEE]]>
+					</print>
+
+
+					<setVariable label="Set var_Query" name="var_Query" value="MERGE INTO /*+ USE_NL(t) INDEX(t PK_GNW_ACC_API_SHOPEE) */ GNW_ACC_API_SHOPEE tgt USING GNW_STG_SHOPEE_PENDING src  ON (    tgt.TRANSACTION_ID = src.TRANSACTION_ID    AND tgt.ORDER_DATE &lt; DATE &apos;${var_DateInterval}&apos;    AND tgt.ORDER_DATE &gt;= ADD_MONTHS(TO_DATE(&apos;${var_DateInterval}&apos;, &apos;YYYY-MM-DD&apos;), - 3)    ) WHEN MATCHED  THEN   UPDATE   SET tgt.ORDER_VALUE = ROUND(src.ORDER_VALUE)    ,tgt.STATUS = src.STATUS    ,tgt.STATUS_UPDATE_DATE = src.STATUS_UPDATE_DATE    ,tgt.CREDITED_DATE = CASE      WHEN src.STATUS IN (       &apos;COMPLETED&apos;       ,&apos;COMPLETED-PARTIAL REFUNDED&apos;       )      THEN src.STATUS_UPDATE_DATE + ${ var_DaysCredited}     ELSE NULL     END    ,tgt.MODIFY_DATE = SYSDATE" version="2.0" disabled="false" />
+
+
+					<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+					<commentTask>
+						<comment>
+							<![CDATA[Insere status na tabela Historico]]>
+						</comment>
+					</commentTask>
+
+					<print version="1.0">
+						<![CDATA[Insere Status das Ordens Pendentes na tabela GNW_LOG_SHOPEE_STATUS]]>
+					</print>
+
+
+					<setVariable label="Set var_Query" name="var_Query" value="MERGE INTO GNW_LOG_SHOPEE_STATUS tgt USING (     SELECT         TRANSACTION_ID,         STATUS_UPDATE_DATE,         STATUS     FROM GNW_STG_SHOPEE_PENDING ) src ON (        tgt.TRANSACTION_ID = src.TRANSACTION_ID    AND tgt.STATUS = src.STATUS ) WHEN NOT MATCHED THEN INSERT (     TRANSACTION_ID,     DATE_STATUS,     STATUS ) VALUES (     src.TRANSACTION_ID,     src.STATUS_UPDATE_DATE,     src.STATUS )" version="2.0" />
+
+
+					<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" disabled="false" />
+
+				</if>
+			</else>
+		</if>
+	</module>
+
+
+	<module name="Get Marktplace">
+
+		<print version="1.0">
+			<![CDATA[Busca as informações da tabela "promotion_link"]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="INSERT /*+ APPEND */ INTO GNW_STG_PROMOTION_LINK (  DATE_ID,     TRACKING_ID,  PARTNER_ID,     CUSTOMER_ID ) SELECT     P.CREATED_DATE,  p.TRACKING_ID,  P.REDEMPTION_PARTNER_CODE,     p.CUSTOMER_ID FROM PARTNERS_BENEFITS_ROUTER.PROMOTION_LINK@MKTLINK p WHERE p.REDEMPTION_PARTNER_CODE = &apos;PEE&apos;   AND p.CREATED_DATE &gt;= DATE &apos;${var_DateInterval}&apos;   AND NOT EXISTS (         SELECT 1         FROM GNW_STG_PROMOTION_LINK s         WHERE s.TRACKING_ID = p.TRACKING_ID   )" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+
+		<print version="1.0">
+			<![CDATA[Linhas atualizados: ${rs_ResultQuery}]]>
+		</print>
+
+
+		<print version="1.0">
+			<![CDATA[Busca as informações da tabela "GNW_PARAM_CATEGORY_SHOPEE"]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="INSERT INTO /*+ APPEND */ GNW_PARAM_CATEGORY_SHOPEE (  ID  ,CATEGORY_NAME_SHOPEE  ,CATEGORY_NAME_LIVELO  ) SELECT P.ID  ,p.CATEGORY_NAME_SHOPEE  ,p.CATEGORY_NAME_LIVELO FROM gnw_batch.GNW_PARAM_CATEGORY_SHOPEE@MKTLINK p WHERE NOT EXISTS (   SELECT 1   FROM GNW_PARAM_CATEGORY_SHOPEE s   WHERE s.CATEGORY_NAME_SHOPEE = p.CATEGORY_NAME_SHOPEE   )" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+
+		<print version="1.0">
+			<![CDATA[Linhas atualizados: ${rs_ResultQuery}]]>
+		</print>
+
+
+		<print version="1.0">
+			<![CDATA[Exclui registros da GNW_STG_PROMOTION_LINK inferiores a ${var_DateInterval}]]>
+		</print>
+
+
+		<setVariable label="Set var_Query" name="var_Query" value="DELETE GNW_STG_PROMOTION_LINK WHERE DATE_ID &lt; DATE &apos;${var_DateInterval}&apos;" version="2.0" />
+
+
+		<callModule label="Call Execute_Query" module="Execute_Query" version="1.0" />
+
+
+		<print version="1.0">
+			<![CDATA[Registros excluídos: ${rs_ResultQuery}]]>
+		</print>
+
+	</module>
+
+
+	<module name="Get Authorization">
+
+		<setVariable label="Set var_Timestamp" name="var_Timestamp" value="${FormatNumber(CurrentTimeMillis()/1000,&apos;#&apos;)}" version="2.0" />
+
+
+		<setVariable label="Set var_SignatureFactor" name="var_SignatureFactor" value="${Concat(var_AppId, var_Timestamp, var_Payload, var_Secret)}" version="2.0" />
+
+
+		<setVariable label="Set var_Signature" name="var_Signature" value="${HexEncode(Hash(&apos;SHA256&apos;, var_SignatureFactor))}" version="2.0" disabled="false" />
+
+
+		<setVariable label="Set var_AuthorizationHeader" name="var_AuthorizationHeader" value="${Concat(&apos;SHA256 Credential=&apos;, var_appId, &apos;, Timestamp=&apos;, var_timestamp, &apos;, Signature=&apos;, var_signature)}" version="2.0" disabled="false" />
+
+	</module>
+
+
+	<module name="Execute_Query">
+
+		<setVariable label="Set var_NoDataFound" name="var_NoDataFound" value="false" version="2.0" />
+
+		<forLoop label="Loop Tentativa DB" beginIndex="1" endIndex="3" disabled="false">
+
+			<setVariable label="Set var_Retry" name="var_Retry" value="false" version="2.0" />
+
+			<if condition="${var_FlagInsert == true}">
+
+				<sql resourceId="GNW_REPO_CFG" version="1.0" disabled="false">
+					<query label="Execute SQL" inputRowSetVariable="${rs_ItemJsonNew}" batchSize="10000">
+						<statement>${var_Query}</statement>
+					</query>
+				</sql>
+
+				<else>
+
+					<sql label="SQL" resourceId="GNW_REPO_CFG" autoCommit="true" version="1.0" onError="setVariable:var_Retry=true">
+						<query label="Execute SQL" outputVariable="rs_ResultQuery" batchSize="10000" whenNoDataFound="setVariable:var_NoDataFound=true">
+							<statement>${var_Query}</statement>
+						</query>
+					</sql>
+
+				</else>
+			</if>
+
+			<delay label="Delay 10 seg" time="10" timeUnit="seconds" version="1.0" executeOnlyIf="${var_Retry == true}" />
+
+			<exitLoop condition="${var_Retry == false}" />
+		</forLoop>
+		<if condition="${var_Retry == true}">
+
+			<print version="1.0">
+				<![CDATA[${var_Query}]]>
+			</print>
+
+
+			<raiseError version="1.0">
+				<message>Ocorreu um erro na execução da query no Banco de Dados.
+${system.job.error}</message>
+			</raiseError>
+
+		</if>
+	</module>
+
+
+	<module name="Create_Incident" description="Modulo criado para contornar o BUG do GNW.">
+
+		<setVariable label="Set var_Descricao" name="var_Descricao" value="Atenção!&lt;br&gt;O processamento de ordens da API Shopee gerou um erro&lt;br&gt;&lt;br&gt;Error Message:&lt;br&gt;${system.job.error}" version="2.0" />
+
+
+		<callProject label="Call Abre Incidentes" project="/AUX/Abre Incidentes" inheritUserVariables="true" version="1.0" disabled="false">
+			<variable name="var_NomeProjeto" value="${system.project.name}" />
+			<variable name="var_Titulo" value="Erro no processamento de Ordens API Shopee" />
+			<variable name="var_Descricao" value="${var_Descricao}" />
+			<variable name="var_ImpactoChamado" value="2" />
+			<variable name="var_UrgenciaChamado" value="2" />
+		</callProject>
+
+	</module>
+
+</project>

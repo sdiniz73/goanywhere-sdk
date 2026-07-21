@@ -1,0 +1,18 @@
+<project name="ProjetoTeste" mainModule="Main" version="2.0" logLevel="normal" threadSafe="true">
+ <description>Projeto de teste</description>
+
+ <module name="Main">
+
+  <mkdir label="Criar Pasta" dir="/home/cyberoot/tmp" version="1.0" />
+
+
+  <sql label="Consulta" resourceId="GNW_REPO_CFG" version="1.0">
+   <query>
+    <statement>select &apos;teste&apos; from dual</statement>
+   </query>
+  </sql>
+
+ </module>
+
+</project>
+ 
