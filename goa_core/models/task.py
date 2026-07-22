@@ -15,7 +15,7 @@ class Task(Node):
     tarefas específicas (SqlTask, RestTask, etc.) quando
     necessário.
 
-    Exemplos de tags:
+    Exemplos de tipos:
 
         - setVariable
         - sql
@@ -27,7 +27,7 @@ class Task(Node):
         - callProject
     """
 
-    # Nome original da tag XML
+    # Tag original do XML
     tag: str = ""
 
     # Texto interno (CDATA ou texto simples)
@@ -46,13 +46,21 @@ class Task(Node):
 
     description: str | None = None
 
-    def __str__(self) -> str:
-        return f"{self.tag} ({self.name})"
+    @property
+    def task_type(self) -> str:
+        """
+        Conceito público da SDK para identificar o tipo da tarefa.
+
+        Internamente corresponde à tag XML original.
+        """
+        return self.tag
 
     @property
     def is_enabled(self) -> bool:
         """
         Indica se a tarefa está habilitada.
         """
-
         return not self.disabled
+
+    def __str__(self) -> str:
+        return f"{self.task_type} ({self.name})"

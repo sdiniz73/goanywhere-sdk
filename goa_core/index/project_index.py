@@ -25,13 +25,20 @@ class ProjectIndex:
 
         self.variables_by_name = defaultdict(list)
 
+        # Novo índice
+        self.task_to_module = {}
+
     # -------------------------------------------------
 
     def build(self, project):
 
+        current_module = None
+
         for node in project.walk():
 
             if isinstance(node, Module):
+
+                current_module = node
 
                 self.modules.append(node)
 
@@ -48,5 +55,8 @@ class ProjectIndex:
                 self.tasks.append(node)
 
                 self.tasks_by_type[node.task_type].append(node)
+
+                if current_module is not None:
+                    self.task_to_module[node] = current_module
 
         return self

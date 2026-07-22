@@ -33,6 +33,9 @@ class DependencyAnalyzer(Analyzer):
             if not target:
                 continue
 
+            if current_module is None:
+                continue
+
             graph.add_dependency(
                 current_module.name,
                 target

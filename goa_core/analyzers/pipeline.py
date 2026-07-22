@@ -23,6 +23,12 @@ class AnalysisPipeline:
 
         for analyzer in self._analyzers:
 
-            analyzer.analyze(result)
+            value = analyzer.analyze(project)
+
+            setattr(
+                result,
+                analyzer.result_key,
+                value
+            )
 
         return result
